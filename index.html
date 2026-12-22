@@ -1,0 +1,752 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>議事録の認可を（だいたい）型で守る</title>
+<style>
+  :root {
+    --fg: #000;
+    --sub: #666;
+    --faint: #bbb;
+    --accent: #0a5ce6;
+    --ng: #d12a1f;
+    --code-bg: #f4f4f4;
+    --sans: "Inter", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+    --mono: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #222; height: 100%; overflow: hidden; }
+  body { font-family: var(--sans); color: var(--fg); }
+
+  .deck { position: absolute; top: 50%; left: 50%; width: 1920px; height: 1080px; transform-origin: center; }
+  .slide {
+    position: absolute; inset: 0; background: #fff;
+    padding: 120px 128px 150px;
+    display: none; flex-direction: column;
+  }
+  .slide.active { display: flex; }
+  .slide .logo { position: absolute; left: 128px; bottom: 64px; height: 34px; }
+  .slide .num { position: absolute; right: 128px; bottom: 66px; font-size: 26px; }
+
+  h1 { font-size: 120px; line-height: 1.25; font-weight: 800; }
+  h2 { font-size: 76px; font-weight: 800; line-height: 1.3; margin-bottom: 48px; }
+  .lead { font-size: 44px; line-height: 1.6; }
+  .small { font-size: 30px; color: var(--sub); line-height: 1.6; }
+  .accent { color: var(--accent); }
+  .ng { color: var(--ng); }
+  .center { margin: auto 0; }
+  .bottom { margin-top: auto; }
+  .mid { text-align: center; }
+
+  code, .mono { font-family: var(--mono); }
+  pre {
+    font-family: var(--mono); font-size: 32px; line-height: 1.55;
+    background: var(--code-bg); padding: 40px 48px; white-space: pre;
+  }
+  pre.big { font-size: 42px; }
+  pre.tight { font-size: 30px; padding: 32px 44px; }
+  pre .c { color: #888; }
+  pre .em { color: var(--accent); font-weight: 700; }
+  pre .err { color: var(--ng); }
+  pre .dim { color: #aaa; }
+
+  /* 1行だけのスライド */
+  .oneline { justify-content: center; align-items: center; }
+  .oneline p { font-size: 110px; font-weight: 800; }
+
+  /* 完 */
+  .black { background: #000; color: #fff; justify-content: center; align-items: center; }
+  .black p { font-size: 300px; font-weight: 700; }
+
+  /* 表紙 */
+  .title { justify-content: center; }
+  .title .event { font-size: 36px; color: var(--sub); margin-bottom: 64px; }
+  .title .who { font-size: 44px; font-weight: 700; margin-top: 96px; }
+  .title .logo { height: 44px; }
+
+  /* 図 */
+  .flow { display: flex; align-items: center; justify-content: center; }
+  .box {
+    border: 3px solid var(--fg); padding: 28px 36px; font-size: 38px; text-align: center;
+    min-width: 280px; line-height: 1.35; background: #fff;
+  }
+  .box.strong { border-width: 5px; font-weight: 700; }
+  .box.fill { background: var(--fg); color: #fff; font-weight: 700; }
+  .box.blue { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+  .box .s { display: block; font-size: 28px; color: var(--sub); font-weight: 400; margin-top: 6px; }
+  .box.fill .s, .box.blue .s { color: #ddd; }
+  .arrow { flex: 0 0 90px; height: 3px; background: var(--fg); position: relative; margin: 0 8px; }
+  .arrow::after {
+    content: ""; position: absolute; right: -2px; top: -9px;
+    border-left: 18px solid var(--fg); border-top: 10px solid transparent; border-bottom: 10px solid transparent;
+  }
+  .stack { display: flex; flex-direction: column; gap: 32px; }
+
+  /* 2列（上に太線） */
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; margin-top: 72px; }
+  .cols > div { border-top: 6px solid var(--fg); padding-top: 36px; }
+  .cols .label { font-size: 36px; color: var(--sub); margin-bottom: 20px; }
+  .cols .label + .label { margin-top: 44px; }
+  .cols .v { font-size: 46px; font-weight: 700; line-height: 1.45; }
+  .cols .v.accent { color: var(--accent); }
+  .cols .v.ng { color: var(--ng); }
+
+  /* NG / OK */
+  .pair { font-family: var(--mono); font-size: 40px; line-height: 2; }
+  .pair .tag { font-weight: 700; margin-right: 28px; }
+  .pair .ngline { color: #999; }
+
+  /* 数字 */
+  .huge { font-size: 200px; font-weight: 800; line-height: 1; letter-spacing: -0.02em; }
+
+  /* 自己紹介 */
+  .me { display: flex; align-items: center; gap: 96px; margin: auto 0; }
+  .me ul { list-style: none; font-size: 52px; line-height: 1.5; }
+  .me li + li { margin-top: 36px; }
+
+
+  /* 言語切り替え */
+  body[data-lang="ts"] [data-lang]:not([data-lang="ts"]),
+  body[data-lang="java"] [data-lang]:not([data-lang="java"]),
+  body[data-lang="py"] [data-lang]:not([data-lang="py"]),
+  body[data-lang="rb"] [data-lang]:not([data-lang="rb"]),
+  body[data-lang="php"] [data-lang]:not([data-lang="php"]) { display: none !important; }
+  .poll { display: flex; gap: 56px; justify-content: center; }
+  .poll button {
+    font: 800 64px var(--sans); padding: 48px 72px; background: #fff; color: var(--fg);
+    border: 5px solid var(--fg); cursor: pointer; min-width: 440px;
+  }
+  .poll button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+
+  .redline { color: var(--ng); font-size: 64px; font-weight: 800; text-align: right; margin-top: 24px; }
+  .shot {
+    width: 840px; height: 540px; flex: none;
+    background: url(air-product.png) no-repeat; background-size: 1818px auto; background-position: -862px -322px;
+  }
+  .air { display: flex; gap: 72px; align-items: center; margin: auto 0; }
+  .air ul { list-style: none; font-size: 40px; line-height: 1.5; }
+  .air li + li { margin-top: 28px; }
+  .box.ngbox { border-color: var(--ng); color: var(--ng); font-weight: 700; }
+  .box.ngbox .s { color: var(--ng); }
+
+  .langbadge {
+    position: absolute; top: 64px; right: 128px;
+    font: 700 28px var(--mono); padding: 8px 20px; border: 3px solid var(--fg);
+  }
+  .frag:not(.shown) { visibility: hidden; }
+  @media print { .frag { visibility: visible !important; } }
+  table.rows { border-collapse: collapse; font-size: 40px; width: 100%; margin: auto 0; }
+  table.rows td { padding: 28px 0; border-bottom: 2px solid #ddd; }
+  table.rows tr:first-child td { border-top: 6px solid var(--fg); }
+  table.rows td:first-child { width: 62%; }
+  table.rows td:last-child { font-weight: 700; }
+  /* 進捗バー: 上=経過時間（5分）、下=スライド */
+  .bars { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; }
+  .bar { height: 10px; background: #eee; }
+  .bar + .bar { margin-top: 2px; }
+  .bar i { display: block; height: 100%; width: 0; }
+  .bar.time i { background: var(--accent); transition: width .25s linear; }
+  .bar.time.over i { background: var(--ng); }
+  .bar.pages i { background: var(--fg); }
+  @media print { .bars { display: none; } }
+  .hire { display: grid; grid-template-columns: 1fr 560px; gap: 80px; margin: auto 0; align-items: center; }
+  .hire .pts { font-size: 40px; line-height: 1.55; padding-left: 1.1em; }
+  .hire .pts li + li { margin-top: 28px; }
+  .side { display: flex; flex-direction: column; align-items: center; gap: 44px; }
+  .me2 { display: flex; align-items: center; gap: 28px; }
+  .avatar { width: 120px; height: 120px; border-radius: 50%; background: #eee; color: #999;
+            display: flex; align-items: center; justify-content: center; font-size: 22px; overflow: hidden; }
+  .avatar img { width: 100%; height: 100%; object-fit: cover; }
+  .me2 .name { font-size: 48px; font-weight: 800; }
+  .qrs { display: flex; gap: 48px; }
+  .qrs figure { text-align: center; }
+  .qrs img, .qrph { width: 220px; height: 220px; display: block; }
+  .qrph { border: 3px dashed #bbb; color: #999; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 26px; }
+  .qrs figcaption { font-size: 28px; margin-top: 14px; font-weight: 700; }
+  .sidelogo { height: 56px; }
+  .side .row { display: grid; grid-template-columns: 240px 220px; align-items: center; justify-items: center; gap: 48px; }
+  .side figure { text-align: center; }
+  .side .qr { width: 220px; height: 220px; display: block; }
+  .side figcaption { font-size: 28px; margin-top: 12px; font-weight: 700; }
+  .side .avatar { width: 180px; height: 180px; }
+  .side .sidelogo { width: 240px; height: auto; }
+  /* 言語ごとの色: TS=青、Java=赤（オレンジ寄り）、Python=黄 */
+  body[data-lang="ts"]   { --lang: #3178c6; --lang-fg: #fff; --lang-em: #3178c6; }
+  body[data-lang="java"] { --lang: #e76f00; --lang-fg: #fff; --lang-em: #e76f00; }
+  body[data-lang="py"]   { --lang: #ffd43b; --lang-fg: #000; --lang-em: #3776ab; }
+  body[data-lang="rb"]   { --lang: #cc342d; --lang-fg: #fff; --lang-em: #cc342d; }
+  body[data-lang="php"]  { --lang: #777bb4; --lang-fg: #fff; --lang-em: #5b5f99; }
+  .langbadge { background: var(--lang); color: var(--lang-fg); border-color: var(--lang) !important; }
+  pre[data-lang] { border-left: 12px solid var(--lang); }
+  pre[data-lang] .em { color: var(--lang-em); }
+  .timerset {
+    position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 10;
+    background: #fff; border: 2px solid #000; padding: 14px 18px; font: 16px var(--sans);
+    display: flex; gap: 12px; align-items: center; flex-wrap: wrap; max-width: 420px;
+  }
+  .timerset[hidden] { display: none; }
+  .timerset input { width: 80px; font: inherit; padding: 4px 6px; }
+  .timerset button { font: inherit; padding: 4px 12px; cursor: pointer; }
+  .timerset .tip { width: 100%; font-size: 12px; color: #666; }
+  @media print { .timerset { display: none !important; } }
+  .elapsed {
+    position: fixed; top: 16px; right: 16px; z-index: 10;
+    background: #000; color: #fff; font: 700 28px var(--mono); padding: 8px 16px;
+  }
+  .elapsed.over { background: var(--ng); }
+  .elapsed[hidden] { display: none; }
+  @media print { .elapsed { display: none !important; } }
+  .hint[hidden] { display: none; }
+  .langpick {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 11;
+    background: #fff; border: 2px solid #000; padding: 20px; width: 300px;
+    display: flex; flex-direction: column; gap: 8px; font: 16px var(--sans);
+  }
+  .langpick[hidden] { display: none; }
+  .langpick .title { font-weight: 700; margin-bottom: 4px; }
+  .langpick button {
+    font: 16px var(--sans); text-align: left; padding: 8px 12px; background: #fff; cursor: pointer;
+    border: 1px solid #ccc; border-left: 8px solid var(--c);
+  }
+  .langpick button b { display: inline-block; width: 1.4em; color: #888; }
+  .langpick button.on { background: #f0f0f0; font-weight: 700; }
+  .langpick button[data-l="ts"] { --c: #3178c6; }
+  .langpick button[data-l="java"] { --c: #e76f00; }
+  .langpick button[data-l="py"] { --c: #ffd43b; }
+  .langpick button[data-l="rb"] { --c: #cc342d; }
+  .langpick button[data-l="php"] { --c: #777bb4; }
+  .langpick .tip { font-size: 12px; color: #666; margin-top: 4px; }
+  @media print { .langpick { display: none !important; } }
+  .notes { display: none; }
+
+  @media print {
+    @page { size: 1920px 1080px; margin: 0; }
+    html, body { background: #fff; height: auto; overflow: visible; }
+    .deck { position: static; transform: none !important; }
+    .slide { display: flex; position: relative; width: 1920px; height: 1080px; break-after: page; }
+    .black { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .hint { display: none; }
+  }
+  .hint { position: fixed; right: 12px; bottom: 8px; color: #777; font: 12px var(--sans); }
+</style>
+</head>
+<body data-lang="ts">
+<div class="deck" id="deck">
+
+<!-- 1 -->
+<section class="slide title nochrome">
+  <div class="event">Auth0 dev_night Tokyo #6</div>
+  <h1>議事録の認可を<br>（だいたい）型で守る</h1>
+  <div class="who">@mazamachi（まざっち）</div>
+  <img class="logo" src="herp-logo.svg" alt="HERP">
+  <aside class="notes">10秒。HERP の mazamachi です。自己紹介は最後にします。</aside>
+</section>
+
+<!-- 2 -->
+<section class="slide">
+  <h2>HERP AI Recruiter</h2>
+  <div class="air">
+    <ul>
+      <li>書類選考から入社決定まで、<br>採用プロセスを AI が支援する</li>
+      <li>採用管理システム HERP Hire の<br>オプション機能</li>
+      <li>扱うのは候補者の個人情報</li>
+    </ul>
+    <div class="shot" role="img" aria-label="HERP AI Recruiter の画面"></div>
+  </div>
+  <aside class="notes">20秒。作っているプロダクトの紹介。候補者の個人情報を扱うので、誰が何を見てよいかにうるさい。</aside>
+</section>
+
+<!-- 3 -->
+<section class="slide">
+  <h2>議事録ができるまで</h2>
+  <div class="flow center">
+    <div class="box">面接<span class="s">AI も同席する</span></div>
+    <div class="arrow"></div>
+    <div class="box fill">AI が議事録を作る</div>
+    <div class="arrow"></div>
+    <div class="stack">
+      <div class="box">次の面接官が見る</div>
+      <div class="box">採用担当が見る</div>
+      <div class="box ngbox">その応募を見られない人は<br>議事録も見られない</div>
+    </div>
+  </div>
+  <aside class="notes">20秒。面接に AI が入って議事録を作る。次の面接官は前の面接の内容を見てから面接に入る。</aside>
+</section>
+
+<!-- 4 -->
+<section class="slide">
+  <h2>認可したい</h2>
+  <div class="center">
+    <p class="lead" style="font-size:64px;font-weight:800">議事録は、その応募を見られる人だけが見られる</p>
+    <p class="small" style="margin-top:40px">誰が見られるかは、応募ごとの属性で決まる（ABAC）</p>
+  </div>
+  <aside class="notes">20秒。応募によって見られる人が違う。議事録もそれに従う。</aside>
+</section>
+
+<!-- 5 -->
+
+
+<!-- 6 -->
+<section class="slide">
+  <h2>認可のよくあるコード（Auth0 FGA の例）</h2>
+<pre class="center" data-lang="ts">const { <span class="em">allowed</span> } = await fga.check({
+  user: `user:${viewerId}`,
+  relation: "viewer",
+  object: `candidacy:${candidacyId}`,
+});
+if (!<span class="em">allowed</span>) return c.notFound();</pre>
+<pre class="center" data-lang="java">var res = fga.check(new ClientCheckRequest()
+    .user("user:" + viewerId)
+    .relation("viewer")
+    ._object("candidacy:" + candidacyId)).get();
+if (!Boolean.TRUE.equals(res.<span class="em">getAllowed()</span>)) throw new NotFoundException();</pre>
+<pre class="center" data-lang="py">res = await fga.check(ClientCheckRequest(
+    user=f"user:{viewer_id}",
+    relation="viewer",
+    object=f"candidacy:{candidacy_id}",
+))
+if not res.<span class="em">allowed</span>:
+    raise HTTPException(404)</pre>
+<pre class="center" data-lang="rb">res = fga.check(
+  user: "user:#{viewer_id}",
+  relation: "viewer",
+  object: "candidacy:#{candidacy_id}",
+)
+raise NotFound unless res.<span class="em">allowed</span></pre>
+<pre class="center" data-lang="php">$res = $fga-&gt;check(
+    user: "user:{$viewerId}",
+    relation: 'viewer',
+    object: "candidacy:{$candidacyId}",
+);
+if (!$res-&gt;<span class="em">allowed</span>) throw new NotFoundHttpException();</pre>
+  <p class="redline frag">めでたしめでたし</p>
+  <aside class="notes">表示する前に「TypeScript / Java / Python、どれで読みたいですか？」と聞いて、多い言語のキーを押す（t / j / p）。25秒。属性で判定するのは FGA に任せられる。ハンドラーで check を呼んで、だめなら 404。これで、めでたしめでたし。</aside>
+</section>
+
+<!-- 7 -->
+<section class="slide">
+  <h2>と思いきや</h2>
+<pre class="" data-lang="ts"><span class="c">// usecase</span>
+async function getMinutes(candidacyId: string) {
+  return minutesRepository.findByCandidacyId(candidacyId);
+}
+
+<span class="c">// handler</span>
+app.get("/candidacies/:id/minutes", async (c) =&gt;
+  <span class="ng">c.json(await getMinutes(c.req.param("id")))</span>);</pre>
+<pre class="" data-lang="java"><span class="c">// usecase</span>
+public List&lt;Minutes&gt; execute(String candidacyId) {
+    return minutesRepository.findByCandidacyId(candidacyId);
+}
+
+<span class="c">// controller</span>
+@GetMapping("/candidacies/{id}/minutes")
+List&lt;Minutes&gt; minutes(@PathVariable String id) {
+    <span class="ng">return getMinutes.execute(id);</span>
+}</pre>
+<pre class="" data-lang="py"><span class="c"># usecase</span>
+def get_minutes(candidacy_id: str) -&gt; list[Minutes]:
+    return minutes_repository.find_by_candidacy_id(candidacy_id)
+
+<span class="c"># handler</span>
+@app.get("/candidacies/{id}/minutes")
+async def minutes(id: str):
+    <span class="ng">return get_minutes(id)</span></pre>
+<pre class="" data-lang="rb"><span class="c"># usecase</span>
+class GetMinutes
+  def call(candidacy_id)
+    Minutes.where(candidacy_id:)
+  end
+end
+
+<span class="c"># controller</span>
+def show
+  id = T.let(params[:id], String)
+  <span class="ng">render json: GetMinutes.new.call(id)</span>
+end</pre>
+<pre class="" data-lang="php"><span class="c">// usecase</span>
+final class GetMinutes {
+    public function __invoke(string $candidacyId): array {
+        return $this-&gt;minutes-&gt;findByCandidacyId($candidacyId);
+    }
+}
+
+<span class="c">// controller</span>
+public function show(string $id): JsonResponse {
+    <span class="ng">return response()-&gt;json(($this-&gt;getMinutes)($id));</span>
+}</pre>
+  <p class="lead mid bottom">check を呼ばなくても、usecase は呼べてしまう</p>
+  <aside class="notes">（Ruby の場合: Rails の params は Sorbet では T.untyped なので、String に固めてから渡さないと型チェックが効かない）25秒。ハンドラーが増えるたびに check を書く必要がある。書き忘れても、usecase は id さえあれば呼べるので何も起きない。</aside>
+</section>
+
+<!-- 8 -->
+<section class="slide">
+  <h2>「判定済み」の型を作る</h2>
+<pre class="tight center" data-lang="ts"><span class="c">// authorized.ts（この型を作れるのはこのファイルだけ）</span>
+declare const brand: unique symbol;
+export type <span class="em">AuthorizedCandidacy</span> = {
+  readonly candidacyId: string;
+  readonly [brand]: true;
+};
+
+export async function checkCandidacyAccess(fga, viewerId, candidacyId)
+    : Promise&lt;<span class="em">AuthorizedCandidacy</span> | null&gt; {
+  const { allowed } = await fga.check({ <span class="dim">user, relation: "viewer", object</span> });
+  return allowed ? ({ candidacyId } as <span class="em">AuthorizedCandidacy</span>) : null;
+}</pre>
+<pre class="tight center" data-lang="java"><span class="c">// authz/AuthorizedCandidacy.java</span>
+public final class <span class="em">AuthorizedCandidacy</span> {
+    private final String candidacyId;
+    AuthorizedCandidacy(String id) { candidacyId = id; } <span class="c">// package-private</span>
+}
+
+<span class="c">// authz/CandidacyAccess.java</span>
+public static Optional&lt;<span class="em">AuthorizedCandidacy</span>&gt; check(fga, viewerId, candidacyId) {
+    var res = fga.check(<span class="dim">/* user, relation: "viewer", object */</span>).get();
+    return Boolean.TRUE.equals(res.getAllowed())
+        ? Optional.of(new <span class="em">AuthorizedCandidacy</span>(candidacyId)) : Optional.empty();
+}</pre>
+<pre class="tight center" data-lang="py"><span class="c"># authorized.py（この型を作ってよいのはこのファイルだけ）</span>
+@dataclass(frozen=True)
+class <span class="em">AuthorizedCandidacy</span>:
+    candidacy_id: str
+
+async def check_candidacy_access(
+    fga, viewer_id, candidacy_id,
+) -&gt; <span class="em">AuthorizedCandidacy</span> | None:
+    res = await fga.check(ClientCheckRequest(<span class="dim">user, relation="viewer", object</span>))
+    return <span class="em">AuthorizedCandidacy</span>(candidacy_id) if res.allowed else None</pre>
+<pre class="tight center" data-lang="rb">class <span class="em">AuthorizedCandidacy</span>
+  extend T::Sig
+  sig { returns(String) }
+  attr_reader :candidacy_id
+  private_class_method :new  <span class="c"># 作れるのは self.check だけ</span>
+
+  sig { params(fga: FgaClient, viewer_id: String, candidacy_id: String)
+          .returns(T.nilable(<span class="em">AuthorizedCandidacy</span>)) }
+  def self.check(fga, viewer_id, candidacy_id)
+    res = fga.check(<span class="dim">user:, relation: "viewer", object:</span>)
+    res.allowed ? new(candidacy_id) : nil
+  end
+end</pre>
+<pre class="tight center" data-lang="php">final class <span class="em">AuthorizedCandidacy</span>
+{
+    <span class="c">// private: 作れるのは self::check だけ</span>
+    private function __construct(public readonly string $candidacyId) {}
+
+    public static function check(
+        FgaClient $fga, string $viewerId, string $candidacyId,
+    ): ?self {
+        $res = $fga-&gt;check(<span class="dim">/* user, relation: 'viewer', object */</span>);
+        return $res-&gt;allowed ? new self($candidacyId) : null;
+    }
+}</pre>
+  <aside class="notes">30秒。FGA の check はそのまま使う。true のときだけ「判定済みの応募」を返す。要約を読む関数は、この型しか受け取らない。</aside>
+</section>
+
+<!-- 9 -->
+<section class="slide">
+  <h2>usecase の引数で受け取る</h2>
+<pre class="" data-lang="ts"><span class="c">// usecase: 判定済みの応募しか受け取らない</span>
+async function getMinutes(candidacy: <span class="em">AuthorizedCandidacy</span>) {
+  return minutesRepository.findByCandidacyId(candidacy.candidacyId);
+}
+
+<span class="c">// handler</span>
+const candidacy = await checkCandidacyAccess(fga, viewerId, id);
+if (candidacy === null) return c.notFound();
+return c.json(await getMinutes(candidacy));</pre>
+<pre class="" data-lang="java"><span class="c">// usecase: 判定済みの応募しか受け取らない</span>
+public List&lt;Minutes&gt; execute(<span class="em">AuthorizedCandidacy</span> candidacy) {
+    return minutesRepository.findByCandidacyId(candidacy.candidacyId());
+}
+
+<span class="c">// controller</span>
+return CandidacyAccess.check(fga, viewerId, id)
+    .map(getMinutes::execute)
+    .orElseThrow(NotFoundException::new);</pre>
+<pre class="" data-lang="py"><span class="c"># usecase: 判定済みの応募しか受け取らない</span>
+def get_minutes(candidacy: <span class="em">AuthorizedCandidacy</span>) -&gt; list[Minutes]:
+    return minutes_repository.find_by_candidacy_id(candidacy.candidacy_id)
+
+<span class="c"># handler</span>
+candidacy = await check_candidacy_access(fga, viewer_id, id)
+if candidacy is None:
+    raise HTTPException(404)
+return get_minutes(candidacy)</pre>
+<pre class="" data-lang="rb"><span class="c"># usecase: 判定済みの応募しか受け取らない</span>
+sig { params(candidacy: <span class="em">AuthorizedCandidacy</span>).returns(T::Array[Minutes]) }
+def call(candidacy)
+  Minutes.where(candidacy_id: candidacy.candidacy_id)
+end
+
+<span class="c"># controller</span>
+candidacy = AuthorizedCandidacy.check(fga, current_user.id, id)
+raise NotFound if candidacy.nil?
+render json: GetMinutes.new.call(candidacy)</pre>
+<pre class="" data-lang="php"><span class="c">// usecase: 判定済みの応募しか受け取らない</span>
+public function __invoke(<span class="em">AuthorizedCandidacy</span> $candidacy): array {
+    return $this-&gt;minutes-&gt;findByCandidacyId($candidacy-&gt;candidacyId);
+}
+
+<span class="c">// controller</span>
+$candidacy = AuthorizedCandidacy::check($this-&gt;fga, $viewerId, $id)
+    ?? throw new NotFoundHttpException();
+return response()-&gt;json(($this-&gt;getMinutes)($candidacy));</pre>
+  <aside class="notes">25秒。usecase の引数を id から「判定済みの応募」に変えた。usecase を呼ぶには、先に判定を通すしかない。</aside>
+</section>
+
+<!-- 10 -->
+<section class="slide">
+  <h2>呼び忘れると</h2>
+<pre class="center" data-lang="ts">getMinutes(c.req.param("id"));
+<span class="err">// error TS2345: Argument of type 'string' is not assignable
+//   to parameter of type 'AuthorizedCandidacy'.</span></pre>
+<pre class="center" data-lang="java">getMinutes.execute(id);
+<span class="err">// error: incompatible types: String cannot be
+//   converted to AuthorizedCandidacy</span></pre>
+<pre class="center" data-lang="py">get_minutes(id)
+<span class="err"># error: Argument 1 to "get_minutes" has incompatible type "str";
+#   expected "AuthorizedCandidacy"  [arg-type]</span></pre>
+<pre class="center" data-lang="rb">GetMinutes.new.call(id)
+<span class="err"># Expected `AuthorizedCandidacy` but found `String`
+#   for argument `candidacy` https://srb.help/7002</span></pre>
+<pre class="center" data-lang="php">($this-&gt;getMinutes)($id);
+<span class="err">// Parameter #1 $candidacy of callable GetMinutes expects
+//   AuthorizedCandidacy, string given.</span></pre>
+  <p class="lead mid bottom">認可を呼び忘れると、usecase を呼べない</p>
+  <aside class="notes">20秒。実際のエラーそのまま。確かめる責任を、呼ぶ側の注意から usecase の型に移した。</aside>
+</section>
+
+<!-- 11 -->
+<section class="slide">
+  <h2><span data-lang="ts">（as で）抜け道</span><span data-lang="java">（new で）抜け道</span><span data-lang="py">（直接呼んで）抜け道</span><span data-lang="rb">（send で）抜け道</span><span data-lang="php">（Reflection で）抜け道</span></h2>
+  <div class="cols">
+    <div>
+      <div class="label">抜け道</div>
+      <div class="v" data-lang="ts"><code>as AuthorizedCandidacy</code> で作れてしまう</div>
+      <div class="v" data-lang="java">同じパッケージの中なら<br><code>new</code> できてしまう</div>
+      <div class="v" data-lang="py"><code>AuthorizedCandidacy(id)</code> を<br>どこからでも呼べてしまう</div>
+      <div class="v" data-lang="rb"><code>send(:new)</code> で<br>private を越えられる</div>
+      <div class="v" data-lang="php">Reflection で<br>コンストラクタを飛ばせる</div>
+    </div>
+    <div>
+      <div class="label">対策</div>
+      <div class="v accent" data-lang="ts">authorized.ts の外では<br>ast-grep で禁止する</div>
+      <div class="v accent" data-lang="java">authz パッケージには<br>判定以外を置かない</div>
+      <div class="v accent" data-lang="py">authorized.py の外では<br>ast-grep で禁止する</div>
+      <div class="v accent" data-lang="rb"><code>new</code> と <code>send(:new)</code> を<br>ast-grep で禁止する</div>
+      <div class="v accent" data-lang="php"><code>ReflectionClass</code> を<br>ast-grep で禁止する</div>
+    </div>
+  </div>
+  <div class="pair center" data-lang="ts">
+    <div class="ngline"><span class="tag ng">NG</span>{ candidacyId } as AuthorizedCandidacy</div>
+    <div><span class="tag accent">OK</span>await checkCandidacyAccess(fga, viewerId, id)</div>
+  </div>
+  <div class="pair center" data-lang="java">
+    <div class="ngline"><span class="tag ng">NG</span>new AuthorizedCandidacy(id)  <span class="ng" style="font-size:30px">// is not public ... outside package</span></div>
+    <div><span class="tag accent">OK</span>CandidacyAccess.check(fga, viewerId, id)</div>
+  </div>
+  <div class="pair center" data-lang="py">
+    <div class="ngline"><span class="tag ng">NG</span>AuthorizedCandidacy(candidacy_id)</div>
+    <div><span class="tag accent">OK</span>await check_candidacy_access(fga, viewer_id, cid)</div>
+  </div>
+  <div class="pair center" data-lang="rb">
+    <div class="ngline"><span class="tag ng">NG</span>AuthorizedCandidacy.send(:new, id)</div>
+    <div><span class="tag accent">OK</span>AuthorizedCandidacy.check(fga, viewer_id, id)</div>
+  </div>
+  <div class="pair center" data-lang="php">
+    <div class="ngline"><span class="tag ng">NG</span>new ReflectionClass(AuthorizedCandidacy::class)</div>
+    <div><span class="tag accent">OK</span>AuthorizedCandidacy::check($fga, $viewerId, $id)</div>
+  </div>
+  <aside class="notes">20秒。TS の as と Python の直接呼び出しは型で止められないので lint で止める。Java はコンストラクタを package-private にすれば外からは作れない。PHP も private コンストラクタで new は止まるが、Reflection は通る。Ruby は private_class_method :new が実行時には効くが Sorbet は見ないので、lint で止める。ライブラリは入れていない。数十行。</aside>
+</section>
+
+<!-- 12 -->
+<section class="slide">
+  <h2>（まだ）困っている</h2>
+  <div class="flow center">
+    <div class="box">面接の内容<span class="s">年収の話も出る</span></div>
+    <div class="arrow"></div>
+    <div class="box fill">AI が議事録を作る<span class="s">全部読める</span></div>
+    <div class="arrow"></div>
+    <div class="stack">
+      <div class="box">年収を見てよい人</div>
+      <div class="box ngbox">年収を見てはいけない人</div>
+    </div>
+  </div>
+  <p class="lead mid">型で守れるのは「この議事録を取ってよいか」まで。<br>議事録の中身までは守れない</p>
+  <aside class="notes">30秒。議事録を作る AI は、作る人の代わりなので年収の話も読めてよい。でも議事録に年収が書かれると、それを見てはいけない人にも見えてしまう。生成する権限と閲覧する権限がずれている。</aside>
+</section>
+
+<!-- 13 -->
+<section class="slide">
+  <h2>多段で防ぐ必要がある</h2>
+  <table class="rows">
+    <tr><td>プロンプトで「書かない」と指示する</td><td>確率的</td></tr>
+    <tr><td>LLM as a Judge で生成後に確かめる</td><td>確率的</td></tr>
+    <tr><td>インプットのデータの権限を引き継ぐ</td><td class="accent">確実。ただし不便になる</td></tr>
+    <tr><td>ユーザーの承認を取る</td><td>責任の委譲</td></tr>
+  </table>
+  <p class="lead mid bottom">LLM が確率的に振る舞う以上、限界がある。困っています</p>
+  <aside class="notes">40秒。プロンプトと LLM as a Judge は、効くが確率的。インプットの権限を引き継ぐ、つまり見る人が読めるデータだけで作れば確実だが、見る人ごとに作り分けることになり不便。ユーザーに承認してもらうのは、防ぐというより責任を渡している。どれも決め手にならないので、重ねて使っている。いい方法を知っていたら懇親会で教えてください。</aside>
+</section>
+
+<!-- 14 -->
+<section class="slide nochrome hiring">
+  <h2>We are Hiring!</h2>
+  <div class="hire">
+    <ul class="pts">
+      <li>個人情報を扱う採用ドメインなので、<br>認可はとても重要</li>
+      <li>AI と人のそれぞれに何を許可するのか、どう確実さを上げて守るのかは、多段で考える必要がある</li>
+      <li class="accent"><b>もっと大事にしていきたいので、<br>一緒に改善してくれる人を募集しています</b></li>
+      <li>興味のある方は、声をかけてください</li>
+    </ul>
+    <div class="side">
+      <div class="row">
+        <img class="sidelogo" src="herp-logo.svg" alt="HERP">
+        <figure><img class="qr" src="job-qr.svg" alt="HERP の求人 QR"><figcaption>We are Hiring</figcaption></figure>
+      </div>
+      <div class="row">
+        <div class="avatar"><img src="avatar.jpg" alt="mazamachi"></div>
+        <figure><img class="qr" src="prairie-qr.png" alt="mazamachi の Prairie Card QR"><figcaption>@mazamachi</figcaption></figure>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">20秒。採用の話で締める。懇親会で声をかけてください。</aside>
+</section>
+
+  <div class="bars"><div class="bar time"><i></i></div><div class="bar pages"><i></i></div></div>
+</div>
+<div class="timerset" hidden>
+  <label>持ち時間 <input type="number" min="0.1" step="0.5" value="5"> 分</label>
+  <button type="button">設定</button>
+  <div class="tip">Enter で設定 / Esc で閉じる。設定するとタイマーは 0 に戻ります</div>
+</div>
+<div class="langpick" hidden>
+  <div class="title">コードの言語</div>
+  <button data-l="ts"><b>1</b> TypeScript</button>
+  <button data-l="java"><b>2</b> Java</button>
+  <button data-l="py"><b>3</b> Python</button>
+  <button data-l="rb"><b>4</b> Ruby</button>
+  <button data-l="php"><b>5</b> PHP</button>
+  <div class="tip">クリックか数字キーで選ぶ / Esc で閉じる</div>
+</div>
+<div class="elapsed" hidden></div>
+<div class="hint">← → で移動 / t・j・p で言語 / l で言語選択 / s で持ち時間 / ? で経過時間 / r でタイマーを今からスタート / ⌘P で印刷（PDF）</div>
+
+<script>
+  const deck = document.getElementById("deck");
+  const slides = [...deck.querySelectorAll(".slide")];
+  slides.forEach((s, i) => {
+    if (s.querySelector("pre[data-lang], .pair[data-lang]")) {
+      s.insertAdjacentHTML("beforeend", `<div class="langbadge"><span data-lang="ts">TypeScript</span><span data-lang="java">Java</span><span data-lang="py">Python</span><span data-lang="rb">Ruby</span><span data-lang="php">PHP</span></div>`);
+    }
+    if (!s.classList.contains("nochrome")) {
+      s.insertAdjacentHTML("beforeend", `<img class="logo" src="herp-logo.svg" alt="HERP"><div class="num">${i + 1}</div>`);
+    }
+  });
+  let cur = 0;
+  // 右で .frag を1つずつ出してから次のスライドへ。左は逆順に隠してから前へ
+  function next() {
+    const f = slides[cur].querySelector(".frag:not(.shown)");
+    if (f) f.classList.add("shown"); else show(cur + 1);
+  }
+  function prev() {
+    const shown = slides[cur].querySelectorAll(".frag.shown");
+    if (shown.length) shown[shown.length - 1].classList.remove("shown");
+    else { show(cur - 1); slides[cur].querySelectorAll(".frag").forEach((f) => f.classList.add("shown")); }
+  }
+  // タイマーは表紙から次へ進んだときに始まる。r を押すとその瞬間から測り直す
+  let LIMIT = 5 * 60 * 1000;
+  let t0 = null;
+  const timeBar = document.querySelector(".bar.time");
+  const elapsedEl = document.querySelector(".elapsed");
+  const mmss = (ms) => { const t = Math.floor(ms / 1000); return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0"); };
+  function tick() {
+    const ms = t0 === null ? 0 : Date.now() - t0;
+    const r = ms / LIMIT;
+    elapsedEl.textContent = `${mmss(ms)} / ${mmss(LIMIT)}`;
+    elapsedEl.classList.toggle("over", r >= 1);
+    timeBar.firstElementChild.style.width = Math.min(1, r) * 100 + "%";
+    timeBar.classList.toggle("over", r >= 1);
+  }
+  setInterval(tick, 250);
+  function show(n) {
+    cur = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach((s, i) => s.classList.toggle("active", i === cur));
+    history.replaceState(null, "", "#" + (cur + 1));
+    if (cur > 0 && t0 === null) t0 = Date.now();
+    document.querySelector(".bar.pages i").style.width = (cur / (slides.length - 1)) * 100 + "%";
+  }
+  function fit() {
+    const k = Math.min(innerWidth / 1920, innerHeight / 1080);
+    deck.style.transform = `translate(-50%, -50%) scale(${k})`;
+  }
+  addEventListener("resize", fit);
+  const ts = document.querySelector(".timerset");
+  const tsInput = ts.querySelector("input");
+  function openTimerSet() {
+    tsInput.value = +(LIMIT / 60000).toFixed(2);
+    ts.hidden = false; tsInput.focus(); tsInput.select();
+  }
+  function applyTimerSet() {
+    const m = parseFloat(tsInput.value);
+    if (m > 0) { LIMIT = m * 60000; t0 = null; tick(); }
+    ts.hidden = true;
+  }
+  ts.querySelector("button").addEventListener("click", applyTimerSet);
+  ts.addEventListener("click", (e) => e.stopPropagation());
+  const lp = document.querySelector(".langpick");
+  const lpButtons = [...lp.querySelectorAll("button")];
+  function openLangPick() {
+    lpButtons.forEach((b) => b.classList.toggle("on", b.dataset.l === document.body.dataset.lang));
+    lp.hidden = false;
+  }
+  function pickLang(l) { setLang(l); lp.hidden = true; }
+  lpButtons.forEach((b) => b.addEventListener("click", () => pickLang(b.dataset.l)));
+  lp.addEventListener("click", (e) => e.stopPropagation());
+  addEventListener("keydown", (e) => {
+    if (!lp.hidden) {
+      const i = parseInt(e.key, 10);
+      if (i >= 1 && i <= lpButtons.length) pickLang(lpButtons[i - 1].dataset.l);
+      if (e.key === "Escape" || e.key === "l") lp.hidden = true;
+      return;
+    }
+    if (e.key === "l" && !e.metaKey && !e.ctrlKey) { openLangPick(); return; }
+    if (!ts.hidden) {
+      if (e.key === "Enter") applyTimerSet();
+      if (e.key === "Escape") ts.hidden = true;
+      return;
+    }
+    if (e.key === "s" && !e.metaKey && !e.ctrlKey) { e.preventDefault(); openTimerSet(); return; }
+    if (["ArrowRight", "ArrowDown", " ", "PageDown", "Enter"].includes(e.key)) next();
+    if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(e.key)) prev();
+    if (e.key === "Home") show(0);
+    if (e.key === "End") show(slides.length - 1);
+    if (e.key === "r") { t0 = Date.now(); tick(); }
+    if (e.key === "Escape") {
+      elapsedEl.hidden = true;
+      lp.hidden = true;
+      document.querySelector(".hint").hidden = true;
+      return;
+    }
+    if (e.key === "?" || e.key === "/") { elapsedEl.hidden = !elapsedEl.hidden; tick(); }
+    if (e.key === "t") setLang("ts");
+    if (e.key === "j") setLang("java");
+    if (e.key === "p" && !e.metaKey && !e.ctrlKey) setLang("py");
+  });
+  deck.addEventListener("click", (e) => (e.clientX > innerWidth / 2 ? next() : prev()));
+  function setLang(l) {
+    document.body.dataset.lang = l;
+    document.querySelectorAll(".poll button").forEach((b) => b.classList.toggle("on", b.dataset.pick === l));
+  }
+  document.querySelectorAll(".poll button").forEach((b) =>
+    b.addEventListener("click", (e) => { e.stopPropagation(); setLang(b.dataset.pick); }));
+  setLang(new URLSearchParams(location.search).get("lang") || "ts");
+  fit();
+  show((parseInt(location.hash.slice(1), 10) || 1) - 1);
+</script>
+</body>
+</html>
