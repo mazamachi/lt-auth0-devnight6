@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<title>議事録の認可を（だいたい）型で守る</title>
+<title>AI 面接議事録の認可を（だいたい）型で守る</title>
 <style>
   :root {
     --fg: #000;
@@ -137,7 +137,7 @@
   .frag:not(.shown) { visibility: hidden; }
   @media print { .frag { visibility: visible !important; } }
   table.rows { border-collapse: collapse; font-size: 40px; width: 100%; margin: auto 0; }
-  table.rows td { padding: 28px 0; border-bottom: 2px solid #ddd; }
+  table.rows td { padding: 22px 0; border-bottom: 2px solid #ddd; }
   table.rows tr:first-child td { border-top: 6px solid var(--fg); }
   table.rows td:first-child { width: 62%; }
   table.rows td:last-child { font-weight: 700; }
@@ -237,7 +237,7 @@
 <!-- 1 -->
 <section class="slide title nochrome">
   <div class="event">Auth0 dev_night Tokyo #6</div>
-  <h1>議事録の認可を<br>（だいたい）型で守る</h1>
+  <h1>AI 面接議事録の認可を<br>（だいたい）型で守る</h1>
   <div class="who">@mazamachi（まざっち）</div>
   <img class="logo" src="herp-logo.svg" alt="HERP">
   <aside class="notes">10秒。HERP の mazamachi です。自己紹介は最後にします。</aside>
@@ -521,7 +521,7 @@ return response()-&gt;json(($this-&gt;getMinutes)($candidacy));</pre>
 
 <!-- 11 -->
 <section class="slide">
-  <h2><span data-lang="ts">（as で）抜け道</span><span data-lang="java">（new で）抜け道</span><span data-lang="py">（直接呼んで）抜け道</span><span data-lang="rb">（send で）抜け道</span><span data-lang="php">（Reflection で）抜け道</span></h2>
+  <h2>型 + Lint で抜け道も防ぐ</h2>
   <div class="cols">
     <div>
       <div class="label">抜け道</div>
@@ -564,8 +564,14 @@ return response()-&gt;json(($this-&gt;getMinutes)($candidacy));</pre>
 </section>
 
 <!-- 12 -->
+<section class="slide oneline">
+  <p class="ng">めでたしめでたし<span class="frag">？</span></p>
+  <aside class="notes">5秒。一拍おいてから右で「？」を出し、次の「困っている」へ。</aside>
+</section>
+
+<!-- 11b -->
 <section class="slide">
-  <h2>（まだ）困っている</h2>
+  <h2>「誰が」の認可と「どの情報を」の認可</h2>
   <div class="flow center">
     <div class="box">面接の内容<span class="s">年収の話も出る</span></div>
     <div class="arrow"></div>
@@ -582,15 +588,30 @@ return response()-&gt;json(($this-&gt;getMinutes)($candidacy));</pre>
 
 <!-- 13 -->
 <section class="slide">
-  <h2>多段で防ぐ必要がある</h2>
+  <h2>「誰が」の認可は多段で守れる</h2>
   <table class="rows">
-    <tr><td>プロンプトで「書かない」と指示する</td><td>確率的</td></tr>
-    <tr><td>LLM as a Judge で生成後に確かめる</td><td>確率的</td></tr>
-    <tr><td>インプットのデータの権限を引き継ぐ</td><td class="accent">確実。ただし不便になる</td></tr>
-    <tr><td>ユーザーの承認を取る</td><td>責任の委譲</td></tr>
+    <tr><td>「誰が」を特定する: トークンの sub</td><td>ここが前提</td></tr>
+    <tr><td>判定する: Auth0 FGA</td><td class="accent">確実</td></tr>
+    <tr><td>呼び忘れを防ぐ: usecase の引数の型</td><td class="accent">確実</td></tr>
+    <tr><td>抜け道を防ぐ: Lint</td><td class="accent">確実</td></tr>
+    <tr><td>AI のツール呼び出し: 同じ usecase を通す</td><td class="accent">確実</td></tr>
   </table>
-  <p class="lead mid bottom">LLM が確率的に振る舞う以上、限界がある。困っています</p>
-  <aside class="notes">40秒。プロンプトと LLM as a Judge は、効くが確率的。インプットの権限を引き継ぐ、つまり見る人が読めるデータだけで作れば確実だが、見る人ごとに作り分けることになり不便。ユーザーに承認してもらうのは、防ぐというより責任を渡している。どれも決め手にならないので、重ねて使っている。いい方法を知っていたら懇親会で教えてください。</aside>
+  <p class="lead mid bottom">AI が絡んでも、決まったルールで判定できる</p>
+  <aside class="notes">25秒。前置きとして、AI が誰の代わりに動いているのかを特定できることが前提。そこさえ解決すれば、「誰が」の認可は、ここまで話した仕組みを重ねれば決定的に守れる。AI がツールとして usecase を呼ぶ場合も、引数に判定済みの型が要るので同じように守られる。</aside>
+</section>
+
+<!-- 13b -->
+<section class="slide">
+  <h2>「どの情報を」は多段でも確率的</h2>
+  <table class="rows">
+    <tr><td>プロンプトで「書かない」と指示する</td><td class="ng">確率的</td></tr>
+    <tr><td>LLM as a Judge で生成後に確かめる</td><td class="ng">確率的</td></tr>
+    <tr><td>インプットのデータの権限を引き継ぐ</td><td class="ng">確実。ただし不便になる</td></tr>
+    <tr><td>ユーザーの承認を取る</td><td class="ng">責任の委譲、不便</td></tr>
+  </table>
+  <p class="lead mid bottom">中身は生成するまで決まらない。だから判定も確率的になる。困っています</p>
+  <p class="redline frag" style="margin-top:8px">to be continued……</p>
+  <aside class="notes">40秒。「どの情報を」は、議事録の中身が生成されるまで決まらないので、決まったルールで先に判定できない。プロンプトと LLM as a Judge は、効くが確率的。インプットの権限を引き継ぐ、つまり見る人が読めるデータだけで作れば確実だが、見る人ごとに作り分けることになり不便。ユーザーに承認してもらうのは、防ぐというより責任を渡している。どれも決め手にならないので、重ねて使っている。いい方法を知っていたら懇親会で教えてください。</aside>
 </section>
 
 <!-- 14 -->
